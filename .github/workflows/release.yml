@@ -1,0 +1,52 @@
+name: Manual Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag (e.g. v1.0.1)"
+        required: true
+        type: string
+      notes:
+        description: "Release notes (optional)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@latest
+
+      - name: Build Lumina.app
+        run: make app
+
+      - name: Create Lumina.dmg
+        run: |
+          if command -v diskutil >/dev/null 2>&1 && diskutil image --help >/dev/null 2>&1; then
+            diskutil image create from --volumeName "Lumina" --format UDZO build/Lumina.app build/Lumina.dmg
+          else
+            hdiutil create -volname "Lumina" -srcfolder build/Lumina.app -ov -format UDZO build/Lumina.dmg
+          fi
+
+      - name: Tag and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          if [[ -n "$NOTES" ]]; then
+            gh release create "$VERSION" build/Lumina.dmg \
+              --title "Lumina $VERSION" \
+              --notes "$NOTES"
+          else
+            gh release create "$VERSION" build/Lumina.dmg \
+              --title "Lumina $VERSION" \
+              --generate-notes
+          fi
+ 
