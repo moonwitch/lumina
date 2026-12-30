@@ -84,6 +84,7 @@ enum WindowManager {
     private static var previousFrames: [CFHashCode: CGRect] = [:]
 
     static func perform(_ action: WindowAction) {
+        guard Feature.windowManagement.isOn else { return }
         guard Accessibility.isTrusted else {
             Accessibility.requestIfNeeded()
             HUD.shared.show("Allow Lumina in Accessibility settings to manage windows", symbol: "lock.shield")

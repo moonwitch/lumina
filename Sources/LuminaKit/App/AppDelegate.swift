@@ -34,6 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        ScratchpadWindowController.shared.saveIfCreated()
+    }
+
     // MARK: - Menu bar
 
     private func setStatusItemVisible(_ visible: Bool) {

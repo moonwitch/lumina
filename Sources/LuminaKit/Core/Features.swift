@@ -4,7 +4,7 @@ import Foundation
 enum Feature: String, CaseIterable, Identifiable {
     case clipboard, snippets, quicklinks, calculator, currency, emoji, scratchpad, calendar
     case scripts, terminal, systemCommands, focus
-    case homebrew, github, linear, jira, slack, gmail, meetings
+    case homebrew, github, linear, jira, slack, gmail, meetings, googleTasks
     case windowManagement, fileSearch, quitApps, utilities, inlineEmoji
 
     enum Group: String, CaseIterable {
@@ -15,13 +15,13 @@ enum Feature: String, CaseIterable, Identifiable {
 
     var group: Group {
         switch self {
-        case .homebrew, .github, .linear, .jira, .slack, .gmail, .meetings: return .extensions
+        case .homebrew, .github, .linear, .jira, .slack, .gmail, .meetings, .googleTasks: return .extensions
         case .windowManagement, .fileSearch, .quitApps, .utilities, .inlineEmoji: return .extras
         default: return .core
         }
     }
 
-    var enabledByDefault: Bool { group != .extras }
+    var enabledByDefault: Bool { group != .extras && self != .googleTasks }
 
     var title: String {
         switch self {
@@ -44,6 +44,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .slack: return "Slack"
         case .gmail: return "Gmail"
         case .meetings: return "Google Meet & Zoom"
+        case .googleTasks: return "Google Tasks"
         case .windowManagement: return "Window Management"
         case .fileSearch: return "File Search"
         case .quitApps: return "Quit Applications"
@@ -61,7 +62,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .currency: return "“100 usd to eur”, using ECB rates"
         case .emoji: return "Search and paste emoji"
         case .scratchpad: return "Persistent quick notes"
-        case .calendar: return "Next meeting in suggestions, My Schedule"
+        case .calendar: return "Google or macOS Calendar, upcoming meetings and My Schedule"
         case .scripts: return "Your shell scripts as commands"
         case .terminal: return "Type “> brew install wget” to run it with live output"
         case .systemCommands: return "Lock, sleep, restart, empty trash, dark mode, Wi-Fi…"
@@ -73,6 +74,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .slack: return "Jump to channels and DMs, set status"
         case .gmail: return "Unread mail and search"
         case .meetings: return "New Meet or Zoom meeting, join the next one"
+        case .googleTasks: return "Read your tasks and due dates from Google"
         case .windowManagement: return "Halves, thirds, maximize, next display"
         case .fileSearch: return "Spotlight file results in the root search"
         case .quitApps: return "Running apps by memory, quit or force quit"

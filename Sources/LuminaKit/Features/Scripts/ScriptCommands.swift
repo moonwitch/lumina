@@ -14,6 +14,7 @@ struct ScriptCommand {
     let icon: String?
     let mode: OutputMode
     let argumentPlaceholder: String?
+    private let hasShebang: Bool
 
     init?(path: String) {
         guard let contents = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
@@ -26,6 +27,7 @@ struct ScriptCommand {
         guard let title = meta["title"] else { return nil }
         self.path = path
         self.title = title
+        hasShebang = contents.hasPrefix("#!")
         icon = meta["icon"]
         mode = meta["mode"].flatMap(OutputMode.init(rawValue:)) ?? .compact
         argumentPlaceholder = meta["argument1"].map { raw in
@@ -43,7 +45,7 @@ struct ScriptCommand {
     @MainActor
     func run(argument: String?, launcher: Launcher) {
         launcher.hide()
-        let executable = FileManager.default.isExecutableFile(atPath: path)
+        let executable = hasShebang && FileManager.default.isExecutableFile(atPath: path)
         let arguments = argument.map { [$0] } ?? []
         let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
         Task {

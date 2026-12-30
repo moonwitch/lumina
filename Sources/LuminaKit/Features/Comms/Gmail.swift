@@ -9,31 +9,60 @@ final class GoogleAuth {
     static let shared = GoogleAuth()
 
     private var accessToken: (value: String, expires: Date)?
-    private let scope = "https://www.googleapis.com/auth/gmail.readonly"
+    private(set) var sessionID = UUID()
 
     var isSignedIn: Bool { Keychain.has(.googleRefreshToken) }
+
+    static func requestedScopes(for settings: SettingsData) -> Set<GoogleScope> {
+        var scopes: Set<GoogleScope> = []
+        if settings.isOn(.gmail) { scopes.insert(.gmail) }
+        if settings.calendarSource == .google, settings.isOn(.calendar) || settings.isOn(.meetings) {
+            scopes.insert(.calendar)
+        }
+        if settings.isOn(.googleTasks) { scopes.insert(.tasks) }
+        return scopes
+    }
+
+    var grantedScopes: Set<GoogleScope> {
+        // Connections made before Calendar/Tasks support only requested Gmail.
+        guard let saved = Keychain.get(.googleScopes) else { return isSignedIn ? [.gmail] : [] }
+        return Set(saved.split(separator: " ").compactMap { GoogleScope(rawValue: String($0)) })
+    }
+
+    func hasAccess(to scope: GoogleScope) -> Bool { isSignedIn && grantedScopes.contains(scope) }
 
     private struct TokenResponse: Decodable {
         let access_token: String
         let expires_in: Int
         let refresh_token: String?
+        let scope: String?
     }
 
-    func token() async throws -> String {
+    func token(for scope: GoogleScope = .gmail) async throws -> String {
+        guard hasAccess(to: scope) else {
+            throw APIError("Connect Google in Settings → Extensions to grant \(scope == .calendar ? "Calendar" : scope == .tasks ? "Tasks" : "Gmail") access")
+        }
         if let accessToken, accessToken.expires > Date().addingTimeInterval(60) { return accessToken.value }
         guard let refresh = Keychain.get(.googleRefreshToken) else { throw APIError("Sign in to Google in Settings → Extensions") }
+        let session = sessionID
         let response = try await exchange(["grant_type": "refresh_token", "refresh_token": refresh])
+        guard session == sessionID else { throw CancellationError() }
+        accessToken = (response.access_token, Date().addingTimeInterval(Double(response.expires_in)))
         return response.access_token
     }
 
     func signIn() async throws {
         let clientID = Settings.shared.data.googleClientID.trimmingCharacters(in: .whitespaces)
         guard !clientID.isEmpty, Keychain.has(.googleClientSecret) else { throw APIError("Enter your Google OAuth client ID and secret first") }
+        let scopes = Self.requestedScopes(for: Settings.shared.data)
+        let session = sessionID
+        guard !scopes.isEmpty else { throw APIError("Select Google Calendar, Google Tasks or Gmail before connecting") }
 
         let verifier = Self.randomString(64)
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URLEncoded
         let state = Self.randomString(24)
         let server = LoopbackServer()
+        defer { server.cancel() }
         let port = try await server.start()
         let redirect = "http://127.0.0.1:\(port)"
 
@@ -42,7 +71,7 @@ final class GoogleAuth {
             URLQueryItem(name: "client_id", value: clientID),
             URLQueryItem(name: "redirect_uri", value: redirect),
             URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: scope),
+            URLQueryItem(name: "scope", value: scopes.map(\.rawValue).sorted().joined(separator: " ")),
             URLQueryItem(name: "code_challenge", value: challenge),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "access_type", value: "offline"),
@@ -54,16 +83,23 @@ final class GoogleAuth {
         let params = try await server.waitForCallback()
         if let error = params["error"] { throw APIError("Google sign-in failed: \(error)") }
         guard params["state"] == state, let code = params["code"] else { throw APIError("Google sign-in was interrupted") }
+        guard session == sessionID else { throw APIError("Google settings changed during sign-in. Please connect again.") }
         let response = try await exchange(["grant_type": "authorization_code", "code": code,
                                            "redirect_uri": redirect, "code_verifier": verifier])
+        guard session == sessionID else { throw CancellationError() }
         guard let refresh = response.refresh_token else { throw APIError("Google didn't return a refresh token") }
         Keychain.set(refresh, for: .googleRefreshToken)
+        Keychain.set(response.scope ?? scopes.map(\.rawValue).sorted().joined(separator: " "), for: .googleScopes)
+        accessToken = (response.access_token, Date().addingTimeInterval(Double(response.expires_in)))
+        sessionID = UUID()
         NSApp.activate()
     }
 
     func signOut() {
         Keychain.set(nil, for: .googleRefreshToken)
+        Keychain.set(nil, for: .googleScopes)
         accessToken = nil
+        sessionID = UUID()
     }
 
     private func exchange(_ fields: [String: String]) async throws -> TokenResponse {
@@ -72,7 +108,6 @@ final class GoogleAuth {
         form["client_secret"] = Keychain.get(.googleClientSecret) ?? ""
         let request = HTTP.request(URL(string: "https://oauth2.googleapis.com/token")!, method: "POST", form: form)
         let response = try await HTTP.json(TokenResponse.self, request)
-        accessToken = (response.access_token, Date().addingTimeInterval(Double(response.expires_in)))
         return response
     }
 
@@ -87,6 +122,7 @@ final class LoopbackServer {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "lumina.oauth")
     private var callback: CheckedContinuation<[String: String], Error>?
+    private var pendingResult: Result<[String: String], Error>?
 
     init() {
         let parameters = NWParameters.tcp
@@ -118,6 +154,11 @@ final class LoopbackServer {
     func waitForCallback() async throws -> [String: String] {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
+                if let result = self.pendingResult {
+                    self.pendingResult = nil
+                    continuation.resume(with: result)
+                    return
+                }
                 self.callback = continuation
                 self.queue.asyncAfter(deadline: .now() + 300) { self.finish(.failure(APIError("Google sign-in timed out"))) }
             }
@@ -142,10 +183,17 @@ final class LoopbackServer {
     }
 
     private func finish(_ result: Result<[String: String], Error>) {
-        guard let callback else { return }
+        guard let callback else { pendingResult = result; return }
         self.callback = nil
         listener.cancel()
         callback.resume(with: result)
+    }
+
+    func cancel() {
+        queue.async {
+            self.listener.cancel()
+            if self.callback != nil { self.finish(.failure(CancellationError())) }
+        }
     }
 }
 
@@ -257,23 +305,29 @@ enum MeetingCommands {
         Command(id: "join-next-meeting", title: "Join Next Meeting", symbol: "video.badge.checkmark", color: .green,
                 keywords: ["meeting", "call", "join", "zoom", "meet", "teams"], accessory: "Meetings", feature: .meetings) { launcher in
             launcher.hide()
-            let service = CalendarService.shared
-            guard service.isAuthorized else {
-                Task { _ = await service.requestAccess() }
-                HUD.shared.show("Allow calendar access to find your meetings", symbol: "calendar")
-                return
+            Task {
+                let service = CalendarService.shared
+                let source = Settings.shared.data.calendarSource
+                if source == .macOS, !service.isAuthorized, !(await service.requestAccess()) {
+                    HUD.shared.show("Allow macOS Calendar access or select Google Calendar in Settings → Extensions", symbol: "calendar")
+                    return
+                }
+                do {
+                    let events = try await service.events(days: 2)
+                    guard source == Settings.shared.data.calendarSource else { return }
+                    let now = Date()
+                    let next = events.filter { !$0.isAllDay && $0.endDate > now && $0.startDate < now.addingTimeInterval(12 * 3600) }
+                        .compactMap { event in event.meetingURL.map { (event, $0) } }.first
+                    guard let (event, url) = next else {
+                        HUD.shared.show("No upcoming meeting with a video link", symbol: "video.slash")
+                        return
+                    }
+                    NSWorkspace.shared.open(url)
+                    HUD.shared.show("Joining \(event.title)", symbol: "video.fill")
+                } catch {
+                    HUD.shared.show(error.localizedDescription, symbol: "exclamationmark.triangle")
+                }
             }
-            let now = Date()
-            let next = service.events(days: 2)
-                .filter { $0.endDate > now && $0.startDate < now.addingTimeInterval(12 * 3600) }
-                .compactMap { event in CalendarService.meetingURL(for: event).map { (event, $0) } }
-                .first
-            guard let (event, url) = next else {
-                HUD.shared.show("No upcoming meeting with a video link", symbol: "video.slash")
-                return
-            }
-            NSWorkspace.shared.open(url)
-            HUD.shared.show("Joining \(event.title ?? "meeting")", symbol: "video.fill")
         },
     ]
 }

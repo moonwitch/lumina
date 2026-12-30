@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum SettingsTab: Hashable {
-    case general, features, extensions, focus, hotkeys, quicklinks, snippets, about
+    case general, apps, features, extensions, focus, hotkeys, quicklinks, snippets, about
 }
 
 @MainActor
@@ -41,6 +41,9 @@ struct SettingsView: View {
             GeneralSettings(settings: settings)
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(SettingsTab.general)
+            AppSettings(settings: settings)
+                .tabItem { Label("Apps", systemImage: "app.badge") }
+                .tag(SettingsTab.apps)
             FeatureSettings(settings: settings)
                 .tabItem { Label("Features", systemImage: "square.grid.2x2") }
                 .tag(SettingsTab.features)
@@ -99,7 +102,7 @@ private struct GeneralSettings: View {
                     }
                 }
                 TimelineView(.periodic(from: .now, by: 2)) { _ in
-                    PermissionRow(title: "Calendar", detail: "Upcoming meetings and My Schedule",
+                    PermissionRow(title: "macOS Calendar", detail: "Optional when using Google Calendar",
                                   granted: CalendarService.shared.isAuthorized) {
                         Task { _ = await CalendarService.shared.requestAccess() }
                     }
@@ -280,6 +283,7 @@ private struct AboutSettings: View {
                 .resizable()
                 .frame(width: 96, height: 96)
             Text("Lumina").font(.largeTitle.bold())
+            Text("Created by Kelly C").foregroundStyle(.secondary)
             Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 6) {

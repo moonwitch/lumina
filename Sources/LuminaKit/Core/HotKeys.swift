@@ -67,8 +67,15 @@ final class HotKeyCenter {
         installEventHandlerIfNeeded()
         let data = Settings.shared.data
         register(data.launcherHotkey) { Launcher.shared.toggle() }
-        for (commandID, hotkey) in data.commandHotkeys {
+        for (commandID, hotkey) in Self.activeCommandHotkeys(in: data) {
             register(hotkey) { Launcher.shared.runCommand(commandID) }
+        }
+    }
+
+    static func activeCommandHotkeys(in data: SettingsData) -> [String: Hotkey] {
+        data.commandHotkeys.filter { id, _ in
+            guard let command = CommandRegistry.all.first(where: { $0.id == id }) else { return false }
+            return command.feature.map(data.isOn) ?? true
         }
     }
 

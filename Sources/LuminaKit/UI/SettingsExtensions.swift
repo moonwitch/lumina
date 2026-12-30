@@ -93,6 +93,7 @@ struct ExtensionSettings: View {
     @ObservedObject var settings: Settings
     @State private var googleSignedIn = GoogleAuth.shared.isSignedIn
     @State private var googleMessage: String?
+    @State private var googleSigningIn = false
 
     var body: some View {
         Form {
@@ -142,10 +143,25 @@ struct ExtensionSettings: View {
                 }
             }
 
-            Section("Gmail") {
+            Section("Google Calendar, Tasks & Gmail") {
+                Picker("Schedule source", selection: $settings.data.calendarSource) {
+                    ForEach(CalendarSource.allCases, id: \.self) { source in
+                        Text(source.title).tag(source)
+                    }
+                }
+                Toggle("Show Google Tasks", isOn: Binding(
+                    get: { settings.data.isOn(.googleTasks) },
+                    set: { settings.data.features[Feature.googleTasks.rawValue] = $0 }
+                ))
+                Toggle("Enable Gmail", isOn: Binding(
+                    get: { settings.data.isOn(.gmail) },
+                    set: { settings.data.features[Feature.gmail.rawValue] = $0 }
+                ))
+                Text("Google Calendar supplies upcoming meetings, My Schedule and Join Next Meeting directly, without macOS Calendar access. Google Tasks adds dated tasks to My Schedule and all tasks to My Google Tasks.")
+                    .font(.caption).foregroundStyle(.secondary)
                 TextField("OAuth client ID", text: $settings.data.googleClientID)
                 SecretField(title: "OAuth client secret", secret: .googleClientSecret)
-                Text("In Google Cloud, enable the Gmail API and create an OAuth client of type Desktop app. Lumina only asks for read-only access.")
+                Text("In Google Cloud, enable the Calendar, Tasks and/or Gmail APIs you want to use, then create an OAuth client of type Desktop app. Lumina requests read-only access for your enabled Google services. Reconnect after enabling another service and approve its access in Google.")
                     .font(.caption).foregroundStyle(.secondary)
                 HelpLink(title: "Open Google Cloud credentials", url: "https://console.cloud.google.com/apis/credentials")
                 HStack {
@@ -154,26 +170,45 @@ struct ExtensionSettings: View {
                         Button("Sign Out") {
                             GoogleAuth.shared.signOut()
                             googleSignedIn = false
+                            googleMessage = nil
+                            if Launcher.shared.isVisible { Launcher.shared.refresh() }
                         }
-                    } else {
-                        Button("Sign In with Google…") {
-                            googleMessage = "Waiting for the browser…"
-                            Task {
-                                do {
-                                    try await GoogleAuth.shared.signIn()
-                                    googleSignedIn = true
-                                    googleMessage = nil
-                                } catch {
-                                    googleMessage = error.localizedDescription
-                                }
+                        .disabled(googleSigningIn)
+                    }
+                    Button(googleSigningIn ? "Connecting…" : googleSignedIn ? "Reconnect Google…" : "Sign In with Google…") {
+                        googleSigningIn = true
+                        googleMessage = "Waiting for the browser…"
+                        Task {
+                            do {
+                                try await GoogleAuth.shared.signIn()
+                                googleSignedIn = true
+                                googleMessage = "Connected. If a service is missing below, reconnect and approve its access."
+                                if Launcher.shared.isVisible { Launcher.shared.refresh() }
+                            } catch {
+                                googleMessage = error.localizedDescription
                             }
+                            googleSigningIn = false
                         }
                     }
-                    if let googleMessage { Text(googleMessage).font(.caption).foregroundStyle(.secondary) }
+                    .disabled(googleSigningIn)
+                }
+                if let googleMessage { Text(googleMessage).font(.caption).foregroundStyle(.secondary) }
+                if googleSignedIn {
+                    let granted = GoogleAuth.shared.grantedScopes
+                    LabeledContent("Calendar access", value: granted.contains(.calendar) ? "Connected" : "Reconnect to grant access")
+                    LabeledContent("Tasks access", value: granted.contains(.tasks) ? "Connected" : "Reconnect to grant access")
+                    if settings.data.calendarSource == .google {
+                        TestButton {
+                            let events = try await CalendarService.shared.events(days: 7, force: true)
+                            return "Found \(events.count) events this week"
+                        }
+                    }
                 }
             }
         }
         .formStyle(.grouped)
+        .onChange(of: settings.data.googleClientID) { _, _ in googleSignedIn = false }
+        .onAppear { googleSignedIn = GoogleAuth.shared.isSignedIn }
     }
 }
 

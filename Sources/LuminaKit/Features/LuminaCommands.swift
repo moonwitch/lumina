@@ -8,7 +8,10 @@ enum LuminaCommands {
         Command(id: "emoji-picker", title: "Emoji Picker", symbol: "face.smiling", color: .yellow,
                 keywords: ["emoji", "smiley", "symbols"], feature: .emoji) { $0.push(EmojiMode()) },
         Command(id: "scratchpad", title: "Scratchpad", symbol: "note.text", color: .yellow,
-                keywords: ["notes", "note", "scratch"], feature: .scratchpad) { $0.push(ScratchpadMode()) },
+                keywords: ["notes", "note", "scratch", "sticky"], feature: .scratchpad) { launcher in
+            launcher.hide()
+            ScratchpadWindowController.shared.show()
+        },
         Command(id: "search-files", title: "Search Files", symbol: "doc.text.magnifyingglass", color: .blue,
                 keywords: ["find", "spotlight", "documents"], feature: .fileSearch) { $0.push(FileSearchMode()) },
         Command(id: "snippets", title: "Search Snippets", symbol: "text.quote", color: .purple,

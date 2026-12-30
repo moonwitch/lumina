@@ -44,7 +44,11 @@ final class RootMode: LauncherMode {
     func search(_ query: String, update: @escaping @MainActor ([ResultItem]) -> Void) async {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else {
-            update(suggestions())
+            let base = suggestions()
+            update(base)
+            let upcoming = await CalendarService.shared.upcomingSuggestions()
+            guard !Task.isCancelled else { return }
+            update(upcoming + base)
             return
         }
 
@@ -86,8 +90,6 @@ final class RootMode: LauncherMode {
     }
 
     private func suggestions() -> [ResultItem] {
-        var out = CalendarService.shared.upcomingSuggestions()
-
         var candidates: [String: ResultItem] = [:]
         for provider in providers {
             for item in provider.suggestionCandidates() where candidates[item.id] == nil {
@@ -98,11 +100,10 @@ final class RootMode: LauncherMode {
         for id in defaultSuggestionIDs where ids.count < 8 && !ids.contains(id) && candidates[id] != nil {
             ids.append(id)
         }
-        out += ids.compactMap { id in
+        return ids.compactMap { id in
             var item = candidates[id]
             item?.section = "Suggestions"
             return item
         }
-        return out
     }
 }

@@ -8,10 +8,10 @@ struct AppEntry: Sendable {
 
 /// Installed applications, rescanned in the background when the launcher opens.
 @MainActor
-final class AppIndex {
+final class AppIndex: ObservableObject {
     static let shared = AppIndex()
 
-    private(set) var apps: [AppEntry] = []
+    @Published private(set) var apps: [AppEntry] = []
     private var lastScan = Date.distantPast
     private var scanning = false
 
@@ -23,6 +23,7 @@ final class AppIndex {
             apps = found
             lastScan = Date()
             scanning = false
+            if Launcher.shared.isVisible { Launcher.shared.refresh() }
         }
     }
 
@@ -70,12 +71,21 @@ final class AppIndex {
 
 @MainActor
 final class AppsProvider: ResultProvider {
+    static func visibleApps(_ apps: [AppEntry], hiddenPaths: [String]) -> [AppEntry] {
+        let hidden = Set(hiddenPaths)
+        return apps.filter { !hidden.contains($0.path) }
+    }
+
+    private var visibleApps: [AppEntry] {
+        Self.visibleApps(AppIndex.shared.apps, hiddenPaths: Settings.shared.data.hiddenAppPaths)
+    }
+
     func search(_ query: String) async -> [ResultItem] {
-        AppIndex.shared.apps.compactMap { item(for: $0).matching(query) }
+        visibleApps.compactMap { item(for: $0).matching(query) }
     }
 
     func suggestionCandidates() -> [ResultItem] {
-        AppIndex.shared.apps.map(item(for:))
+        visibleApps.map(item(for:))
     }
 
     private func item(for app: AppEntry) -> ResultItem {
@@ -96,8 +106,47 @@ final class AppsProvider: ResultProvider {
                         .filter { $0.bundleURL?.path == app.path }
                         .forEach { $0.terminate() }
                 },
+                ItemAction(title: "Uninstall with Pearcleaner", symbol: "trash") { launcher in
+                    launcher.hide()
+                    Pearcleaner.open(appPath: app.path)
+                },
+                ItemAction(title: "Hide from Lumina", symbol: "eye.slash") { launcher in
+                    if !Settings.shared.data.hiddenAppPaths.contains(app.path) {
+                        Settings.shared.data.hiddenAppPaths.append(app.path)
+                    }
+                    launcher.refresh()
+                },
             ]
         )
+    }
+}
+
+@MainActor
+enum Pearcleaner {
+    static func uninstallURL(appPath: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = "pear"
+        components.host = "uninstallApp"
+        components.queryItems = [URLQueryItem(name: "path", value: appPath)]
+        return components.url
+    }
+
+    static func open(appPath: String) {
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.alienator88.Pearcleaner") else {
+            HUD.shared.show("Pearcleaner is not installed", symbol: "exclamationmark.circle")
+            return
+        }
+        guard let url = uninstallURL(appPath: appPath) else {
+            HUD.shared.show("Could not open Pearcleaner", symbol: "exclamationmark.circle")
+            return
+        }
+        NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if error != nil {
+                DispatchQueue.main.async {
+                    HUD.shared.show("Could not open Pearcleaner", symbol: "exclamationmark.circle")
+                }
+            }
+        }
     }
 }
 

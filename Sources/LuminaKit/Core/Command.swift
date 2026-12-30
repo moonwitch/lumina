@@ -26,7 +26,7 @@ struct Command {
 enum CommandRegistry {
     static let all: [Command] = LuminaCommands.all + TerminalCommands.all + FocusCommands.all + MeetingCommands.all
         + HomebrewCommands.all + GitHubCommands.all + LinearCommands.all + JiraCommands.all
-        + SlackCommands.all + GmailCommands.all
+        + SlackCommands.all + GmailCommands.all + GoogleTasksCommands.all
         + tag(SystemCommands.all, .systemCommands) + tag(WindowCommands.all, .windowManagement) + tag(UtilityCommands.all, .utilities)
 
     private static func tag(_ commands: [Command], _ feature: Feature) -> [Command] {

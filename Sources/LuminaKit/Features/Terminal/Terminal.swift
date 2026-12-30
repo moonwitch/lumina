@@ -112,7 +112,9 @@ enum Terminal {
         if FileManager.default.fileExists(atPath: ghostty) {
             Shell.launch("/usr/bin/open", ["-na", ghostty, "--args", "-e", "/bin/zsh", "-lc", command + "; exec /bin/zsh -l"])
         } else {
-            let escaped = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            let quoted = "'" + command.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            let invocation = "/bin/zsh -lc " + quoted
+            let escaped = invocation.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
             Shell.appleScript("tell application \"Terminal\"\nactivate\ndo script \"\(escaped)\"\nend tell")
         }
     }

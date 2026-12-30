@@ -53,6 +53,12 @@ struct Snippet: Codable, Identifiable, Hashable {
     ]
 }
 
+enum CalendarSource: String, Codable, CaseIterable {
+    case macOS, google
+
+    var title: String { self == .google ? "Google Calendar" : "macOS Calendar" }
+}
+
 struct SettingsData: Codable, Equatable {
     var launcherHotkey: Hotkey = .defaultLauncher
     var commandHotkeys: [String: Hotkey] = [:]
@@ -65,6 +71,8 @@ struct SettingsData: Codable, Equatable {
     var jiraSite = ""
     var jiraEmail = ""
     var googleClientID = ""
+    var calendarSource: CalendarSource = .macOS
+    var hiddenAppPaths: [String] = []
     var focusBlockedApps: [String] = []
     var focusSetsSlackStatus = true
     var dndOnShortcut = "Lumina DND On"
@@ -94,6 +102,8 @@ struct SettingsData: Codable, Equatable {
         jiraSite = value(.jiraSite, d.jiraSite)
         jiraEmail = value(.jiraEmail, d.jiraEmail)
         googleClientID = value(.googleClientID, d.googleClientID)
+        calendarSource = value(.calendarSource, d.calendarSource)
+        hiddenAppPaths = value(.hiddenAppPaths, d.hiddenAppPaths)
         focusBlockedApps = value(.focusBlockedApps, d.focusBlockedApps)
         focusSetsSlackStatus = value(.focusSetsSlackStatus, d.focusSetsSlackStatus)
         dndOnShortcut = value(.dndOnShortcut, d.dndOnShortcut)
@@ -113,9 +123,12 @@ final class Settings: ObservableObject {
         didSet {
             guard data != oldValue else { return }
             save()
-            if data.launcherHotkey != oldValue.launcherHotkey || data.commandHotkeys != oldValue.commandHotkeys {
+            if data.googleClientID != oldValue.googleClientID { GoogleAuth.shared.signOut() }
+            if data.launcherHotkey != oldValue.launcherHotkey || data.commandHotkeys != oldValue.commandHotkeys
+                || data.features != oldValue.features {
                 HotKeyCenter.shared.reload()
             }
+            if Launcher.shared.isVisible { Launcher.shared.refresh() }
         }
     }
 

@@ -14,6 +14,7 @@ enum Secret: String {
     case slackToken = "slack.token"
     case googleClientSecret = "google.clientSecret"
     case googleRefreshToken = "google.refreshToken"
+    case googleScopes = "google.scopes"
 }
 
 /// API tokens live in the login keychain, cached in memory after the first read.
